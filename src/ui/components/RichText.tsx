@@ -60,7 +60,16 @@ function tokenToNode(token: string, key: number): ReactNode {
   )
 }
 
-export function RichText({ text, className = '' }: { text: string; className?: string }) {
+export function RichText({
+  text,
+  className = '',
+  trailing,
+}: {
+  text: string
+  className?: string
+  /** 본문 끝에 이어 붙일 것. 같은 줄에 흘러 들어간다 (`더 보기` 단추). */
+  trailing?: ReactNode
+}) {
   if (!text) return null
 
   const nodes: ReactNode[] = []
@@ -75,17 +84,24 @@ export function RichText({ text, className = '' }: { text: string; className?: s
   }
   if (cursor < text.length) nodes.push(text.slice(cursor))
 
-  return <p className={`whitespace-pre-wrap break-words ${className}`}>{nodes}</p>
+  return (
+    <p className={`whitespace-pre-wrap break-words ${className}`}>
+      {nodes}
+      {trailing}
+    </p>
+  )
 }
 
 /**
  * 긴 본문은 접어 두고 `더 보기` 로 편다 — x.com 과 같은 감각이다.
  *
  * 컬럼은 좁아서 긴 글 하나가 화면을 통째로 차지하면 그 아래 글을 훑을 수 없다.
- * 편 뒤에는 `접기` 로 되돌린다. 줄 수로 자르는 `clampClass` 는 접혀 있을 때만 건다 —
- * 폈는데도 여섯 줄에서 잘리면 편 보람이 없다.
+ * 편 뒤에는 `접기` 로 되돌린다.
  *
- * 단추는 본문 아래 따로 둔다. 본문 끝에 붙이면 줄 수 자르기에 함께 잘려 보이지 않는다.
+ * 단추는 x.com 처럼 말줄임표 바로 뒤, 같은 줄에 붙인다. 그래서 단추가 붙는 글에는 줄 수
+ * 자르기(`clampClass`)를 걸지 않는다 — 걸면 단추가 마지막 줄과 함께 잘려 보이지 않는다.
+ * 접힌 글은 이미 글자 수로 짧아져 있고, 편 글은 잘리면 편 보람이 없다. 줄 수 자르기는
+ * 접을 만큼 길지 않은 글(줄바꿈이 많은 짧은 글)에만 예전처럼 걸린다.
  */
 export function FoldableText({
   text,
@@ -94,21 +110,20 @@ export function FoldableText({
 }: {
   text: string
   className?: string
-  /** 접혀 있을 때만 거는 줄 수 자르기. */
+  /** 접을 만큼 길지 않은 글에만 거는 줄 수 자르기. */
   clampClass?: string
 }) {
   const [open, setOpen] = useState(false)
   const head = useMemo(() => foldText(text), [text])
   if (!text) return null
 
-  const folded = head !== null && !open
+  if (head === null) return <RichText text={text} className={`${className} ${clampClass}`} />
+
   return (
-    <>
-      <RichText
-        text={folded ? `${head}…` : text}
-        className={open ? className : `${className} ${clampClass}`}
-      />
-      {head !== null && (
+    <RichText
+      text={open ? text : `${head}…`}
+      className={className}
+      trailing={
         <button
           type="button"
           onClick={(event) => {
@@ -116,11 +131,11 @@ export function FoldableText({
             event.stopPropagation()
             setOpen(!open)
           }}
-          className="mt-0.5 block text-[13px] font-medium text-accent hover:underline"
+          className="ml-1 font-medium text-accent hover:underline"
         >
           {open ? '접기' : '더 보기'}
         </button>
-      )}
-    </>
+      }
+    />
   )
 }
