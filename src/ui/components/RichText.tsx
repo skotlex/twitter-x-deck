@@ -124,17 +124,21 @@ export function FoldableText({
       text={open ? text : `${head}…`}
       className={className}
       trailing={
-        <button
-          type="button"
-          onClick={(event) => {
-            // 카드를 누른 것으로 치면 상세가 열린다.
-            event.stopPropagation()
-            setOpen(!open)
-          }}
-          className="ml-1 font-medium text-accent hover:underline"
-        >
-          {open ? '접기' : '더 보기'}
-        </button>
+        <>
+          {/* 말줄임표와 단추 사이는 여백이 아니라 공백 한 칸으로 띄운다 — 복사해도 붙지 않는다. */}
+          {' '}
+          <button
+            type="button"
+            onClick={(event) => {
+              // 카드를 누른 것으로 치면 상세가 열린다.
+              event.stopPropagation()
+              setOpen(!open)
+            }}
+            className="font-medium text-accent hover:underline"
+          >
+            {open ? '접기' : '더 보기'}
+          </button>
+        </>
       }
     />
   )
