@@ -26,7 +26,7 @@ import { mayContinueThread, threadMedia, type ThreadMedia } from '../lib/lightbo
 import { Lightbox } from './Lightbox'
 import { MEDIA_REGION_MARK, MediaSlot } from './MediaGrid'
 import { PostComposer } from './PostComposer'
-import { RichText } from './RichText'
+import { FoldableText, RichText } from './RichText'
 import { XPageModal } from './XPageModal'
 import {
   EyeIcon,
@@ -560,7 +560,10 @@ interface BodyProps {
   /** 본문 글자색. 인용글은 한 톤 낮춘다. 원문 언어 표시와 Papago 번역에는 걸지 않는다. */
   tone?: string
   textClass: string
-  /** 원문을 몇 줄에서 자를지. 번역문은 자르지 않는다 — 잘린 뒤를 읽으러 원문으로 나가게 두지 않는다. */
+  /**
+   * 원문을 몇 줄에서 자를지. 번역문은 줄 수로 자르지 않는다 — 잘린 뒤를 읽으러 원문으로
+   * 나가게 두지 않는다. 글자 수로 접는 것(`더 보기`)은 둘 다 같다. 그건 그 자리에서 편다.
+   */
   clampClass: string
 }
 
@@ -569,7 +572,11 @@ function TweetBody(props: BodyProps) {
   if (translatable(props.tweet)) return <TranslatedBody {...props} />
   return (
     <div className={`${props.spacing} ${props.tone ?? ''}`}>
-      <RichText text={props.tweet.text} className={`${props.textClass} ${props.clampClass}`} />
+      <FoldableText
+        text={props.tweet.text}
+        className={props.textClass}
+        clampClass={props.clampClass}
+      />
     </div>
   )
 }
@@ -616,9 +623,10 @@ function TranslatedBody({ tweet, spacing, tone = '', textClass, clampClass }: Bo
       )}
 
       <div className={`${tone} ${grokText !== null ? 'mt-0.5' : ''}`}>
-        <RichText
+        <FoldableText
           text={translated ? grokText : tweet.text}
-          className={translated ? textClass : `${textClass} ${clampClass}`}
+          className={textClass}
+          clampClass={translated ? '' : clampClass}
         />
       </div>
 

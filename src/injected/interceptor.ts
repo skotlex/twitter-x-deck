@@ -17,6 +17,7 @@ import {
 import { CHANNEL, type CapturedPayload } from '@core/messages'
 import { blocksPlayback, createStopLedger, isDeckMedia } from '@core/playback'
 import {
+  isComposeFrame,
   isDeckHostDocument,
   isDeckPanelFrame,
   isMasked,
@@ -34,6 +35,7 @@ import {
   TIMELINE_OPERATION,
   type TimelineKind,
 } from '@core/types'
+import { installMediaTrace, traceMedia } from './mediaTrace'
 
 const GUARD = '__xDeckInterceptorInstalled'
 const OPERATION_RE = /\/i\/api\/graphql\/[^/]+\/([A-Za-z0-9_]+)/
@@ -231,6 +233,7 @@ function spoofVisibility(): () => boolean {
  */
 function stopUnseenPlayback(role: TimelineKind | null, reallyHidden: () => boolean): void {
   const ledger = createStopLedger()
+  const gaveUpLogged = new WeakSet<HTMLMediaElement>()
 
   /**
    * 이 영상은 아무도 안 보는가. 통과 모드·탭 가시성은 오갈 수 있어 부를 때마다 다시 본다.
@@ -254,9 +257,18 @@ function stopUnseenPlayback(role: TimelineKind | null, reallyHidden: () => boole
    * 다시 물어오지만, 지우면 x.com 의 React 가 자기가 만든 자식을 잃고 언마운트에서
    * 터진다. 되살아나는 쪽은 아래 한도가 받아낸다.
    */
-  const detach = (media: HTMLMediaElement): void => {
+  const detach = (media: HTMLMediaElement, cause: string): void => {
     if (!unseen(media)) return
-    if (!ledger.allow(media)) return
+    if (!ledger.allow(media)) {
+      // 손을 뗀 영상은 이 뒤로 막지 않는다. 그 순간을 한 번 남긴다 — 다른 탭에서 도는
+      // 영상이 여기서 풀려난 것인지 가릴 수 있어야 한다.
+      if (!gaveUpLogged.has(media)) {
+        gaveUpLogged.add(media)
+        traceMedia('give-up', media, { cause })
+      }
+      return
+    }
+    traceMedia('detach', media, { cause })
     media.autoplay = false
     media.pause()
     media.srcObject = null
@@ -278,8 +290,11 @@ function stopUnseenPlayback(role: TimelineKind | null, reallyHidden: () => boole
   try {
     const original = HTMLMediaElement.prototype.play
     HTMLMediaElement.prototype.play = function patchedPlay(this: HTMLMediaElement) {
-      if (!unseen(this) || ledger.gaveUp(this)) return original.call(this)
-      detach(this)
+      if (!unseen(this) || ledger.gaveUp(this)) {
+        traceMedia('play()', this, { action: ledger.gaveUp(this) ? 'pass-gave-up' : 'pass' })
+        return original.call(this)
+      }
+      detach(this, 'play()')
       return Promise.resolve()
     }
   } catch {
@@ -297,7 +312,7 @@ function stopUnseenPlayback(role: TimelineKind | null, reallyHidden: () => boole
    */
   document.addEventListener('play', (event) => {
     const media = event.target
-    if (media instanceof HTMLMediaElement) detach(media)
+    if (media instanceof HTMLMediaElement) detach(media, 'play-event')
   }, true)
 
   /*
@@ -317,7 +332,7 @@ function stopUnseenPlayback(role: TimelineKind | null, reallyHidden: () => boole
       covered = now
       if (!now) return
       for (const media of document.querySelectorAll('video,audio')) {
-        if (media instanceof HTMLMediaElement) detach(media)
+        if (media instanceof HTMLMediaElement) detach(media, 'mask-on')
       }
     }).observe(document.documentElement, { attributes: true, attributeFilter: [MASK_ATTR] })
   }
@@ -435,6 +450,8 @@ function main(): void {
 
   // 타래 프레임은 대화 응답 하나만 받으면 닫힌다. 수집도 글쓰기도 없다.
   if (isThreadFrame()) {
+    // 사람이 보지 않는 프레임이라 여기서 도는 영상은 무엇이든 이상하다.
+    installMediaTrace({ ctx: 'thread', forbidden: () => true })
     WATCHED.add(THREAD_OPERATION)
     installFetchHook()
     installXhrHook()
@@ -465,6 +482,16 @@ function install(role: TimelineKind | null, panel: boolean): void {
   // 작성창은 글이 올라간 순간만 알면 된다. 타임라인을 계속 받을 이유가 없다.
   // 작성창은 물론 상세 창에서도 글이 올라간다 (거기서 답글을 단다).
   if (panel) WATCHED.add(CREATE_TWEET_OPERATION)
+
+  // 재생 추적은 가시성 위장보다 먼저 건다 — 위장이 삼키는 이벤트를 앞줄에서 봐야 한다.
+  installMediaTrace({
+    ctx: role ?? (panel ? (isComposeFrame() ? 'compose' : 'page') : 'host'),
+    // 수집 프레임은 늘, 덱이 얹힌 문서는 덮여 있는 동안의 x.com 영상이 돌면 안 된다.
+    // 작성창·상세 창은 보라고 띄운 것이라 탭이 가려졌을 때만 따진다.
+    forbidden: (media) =>
+      role !== null ||
+      (!panel && isMasked() && !isDeckMedia(media.getRootNode(), OVERLAY_ID)),
+  })
   // 사람이 보고 있는 작성창은 숨길 이유가 없으므로 가시성도 손대지 않는다.
   // 영상을 세우는 것도 같은 기준이다 — 창으로 띄운 원본은 보라고 띄운 것이다.
   if (collecting) {

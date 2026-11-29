@@ -16,6 +16,9 @@
  * 확장 안에서는 시작조차 할 수 없다. 콘솔 창을 하나 띄워주고, 확장은 끝났는지를
  * 다시 물어보는 것까지만 한다.
  *
+ * 재생 추적 기록도 여기서 파일로 적는다 — 이 저장소의 `logs/media-trace.log`.
+ * 확장 쪽 흐름은 src/core/trace.ts 에 있다.
+ *
  * 의존성은 없다. Node 18 이상이면 그대로 돈다.
  */
 import { spawn } from 'node:child_process'
@@ -25,6 +28,7 @@ import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { REPAIR_LIMIT, configFault, repairConfigFile } from './codex-config.mjs'
 import { configComplaint, explain, firstLine, noImageReason } from './messages.mjs'
+import { appendTrace } from './traceLog.mjs'
 
 /**
  * 한 덩이로 보낼 수 있는 크기.
@@ -543,6 +547,12 @@ async function handle(message) {
   if (typeof id !== 'string') return
 
   try {
+    // 재생 추적 기록. 확장은 파일을 쓸 수 없어 여기서 대신 적는다 (traceLog.mjs).
+    if (type === 'log') {
+      reply(id, { ok: true, written: appendTrace(message.lines) })
+      return
+    }
+
     if (type === 'status') {
       reply(id, { ok: true, engines: await readStatus(message.force === true) })
       return

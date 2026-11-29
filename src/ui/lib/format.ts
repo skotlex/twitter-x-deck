@@ -134,3 +134,60 @@ export function languageName(code: string | undefined): string | null {
     return null
   }
 }
+
+/**
+ * 본문 안에서 눌러갈 수 있는 조각 — 링크·멘션·해시태그.
+ *
+ * 그리는 쪽([RichText](../components/RichText.tsx))과 접는 쪽(`foldText`)이 같은 경계를
+ * 봐야 해서 여기 둔다. 둘이 다르게 자르면 접은 본문 끝에서 `@someone` 이 `@some` 으로
+ * 잘린 채 엉뚱한 계정으로 이어진다.
+ */
+export const RICH_TOKEN_RE =
+  /(https?:\/\/\S+|(?<![\w@/])@[A-Za-z0-9_]{1,15}|(?<![\w#/])#[\p{L}\p{N}_]+)/gu
+
+/** 본문이 이 글자 수를 넘기면 접어 두고 `더 보기` 를 단다. */
+export const BODY_FOLD_LIMIT = 200
+
+let graphemes: Intl.Segmenter | null | undefined
+
+/** 눈에 보이는 글자 단위로 나눈다. 이모지 하나가 코드 단위 여럿이어도 한 글자다. */
+function splitGraphemes(text: string): string[] {
+  if (graphemes === undefined) {
+    try {
+      graphemes = new Intl.Segmenter('ko', { granularity: 'grapheme' })
+    } catch {
+      graphemes = null
+    }
+  }
+  if (!graphemes) return Array.from(text)
+  return Array.from(graphemes.segment(text), (part) => part.segment)
+}
+
+/**
+ * 접어 둘 때 남길 앞부분. 접을 필요가 없으면 null.
+ *
+ * 링크·멘션·해시태그 한가운데에서는 자르지 않는다 — 잘린 조각도 링크로 그려지는데
+ * 그 주소는 틀린 곳이다. 그 조각 앞에서 끊되, 글이 그 조각으로 시작해 앞에 남는 것이
+ * 없으면 조각 뒤에서 끊는다.
+ */
+export function foldText(text: string, limit: number = BODY_FOLD_LIMIT): string | null {
+  const parts = splitGraphemes(text)
+  if (parts.length <= limit) return null
+
+  let cut = 0
+  for (let at = 0; at < limit; at += 1) cut += parts[at]?.length ?? 0
+
+  for (const match of text.matchAll(RICH_TOKEN_RE)) {
+    const start = match.index ?? 0
+    const end = start + match[0].length
+    if (start >= cut) break
+    if (cut < end) {
+      cut = text.slice(0, start).trim() ? start : end
+      break
+    }
+  }
+
+  if (!text.slice(cut).trim()) return null
+  const head = text.slice(0, cut).trimEnd()
+  return head || null
+}

@@ -16,6 +16,9 @@ tests/fixtures/*.html
 Thumbs.db
 *.log
 
+# 재생 추적 기록(브리지가 쓴다). 게시물 id 와 탭 정보가 들어 있다.
+logs/
+
 # Firefox 서명용으로 굽고 받은 xpi. 서명된 결과는 다시 받을 수 있다.
 dist-xpi/
 

@@ -13,7 +13,12 @@ import { CHANNEL, isCapturedPayload, isDeckCommand, type ThreadMessage } from '@
 import { isDeckPanelFrame, isThreadFrame, readFrameRole } from '@core/role'
 import { CREATE_TWEET_OPERATION, DELETE_TWEET_OPERATION, THREAD_OPERATION } from '@core/types'
 import { startCollector } from './collector'
+import { startTraceRelay } from './traceRelay'
 import { hideFrameUnderlay } from './underlay'
+
+// 재생 추적 기록을 백그라운드로 나른다. 최상위 문서도 숨은 프레임도 똑같이.
+// MAIN world 추적기가 깔리지 않은 문서(평범한 x.com 탭)에서는 나를 것이 없다.
+startTraceRelay()
 
 const role = readFrameRole()
 const origin = window.location.origin

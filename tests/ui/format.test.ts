@@ -8,6 +8,8 @@
 import { describe, expect, it } from 'vitest'
 import {
   aspectRatio,
+  BODY_FOLD_LIMIT,
+  foldText,
   formatCount,
   formatRelative,
   languageName,
@@ -189,5 +191,47 @@ describe('languageName', () => {
     expect(languageName(undefined)).toBeNull()
     expect(languageName('')).toBeNull()
     expect(languageName('not a code')).toBeNull()
+  })
+})
+
+describe('foldText', () => {
+  const repeat = (char: string, count: number) => char.repeat(count)
+
+  it('한도 이하인 글은 접지 않는다', () => {
+    expect(foldText('')).toBeNull()
+    expect(foldText(repeat('가', BODY_FOLD_LIMIT))).toBeNull()
+  })
+
+  it('한도를 넘으면 한도만큼만 남긴다', () => {
+    expect(foldText(repeat('가', BODY_FOLD_LIMIT + 1))).toBe(repeat('가', BODY_FOLD_LIMIT))
+    expect(foldText(repeat('a', 500), 10)).toBe(repeat('a', 10))
+  })
+
+  it('글자 수는 눈에 보이는 글자로 센다 — 이모지 하나를 둘로 세거나 쪼개지 않는다', () => {
+    const family = '👨‍👩‍👧'
+    expect(foldText(repeat(family, 5), 5)).toBeNull()
+    expect(foldText(repeat(family, 6), 5)).toBe(repeat(family, 5))
+  })
+
+  it('남는 것이 공백뿐이면 접지 않는다', () => {
+    expect(foldText(`${repeat('가', 10)}
+
+  `, 10)).toBeNull()
+  })
+
+  it('자른 자리 끝의 공백은 걷어낸다', () => {
+    expect(foldText(`${repeat('가', 9)}  나다라`, 10)).toBe(repeat('가', 9))
+  })
+
+  it('링크·멘션·해시태그 한가운데서 자르지 않는다 — 앞에서 끊는다', () => {
+    const head = repeat('가', 8)
+    expect(foldText(`${head} https://example.com/long/path 끝`, 15)).toBe(head)
+    expect(foldText(`${head} @someone_long 끝`, 12)).toBe(head)
+    expect(foldText(`${head} #해시태그길게 끝`, 12)).toBe(head)
+  })
+
+  it('글 맨 앞의 링크에 걸리면 그 링크 뒤에서 끊는다 — 앞에서 끊으면 남는 것이 없다', () => {
+    const url = 'https://example.com/a/very/long/path'
+    expect(foldText(`${url} ${repeat('가', 30)}`, 10)).toBe(url)
   })
 })

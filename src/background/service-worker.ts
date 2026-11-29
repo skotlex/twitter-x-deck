@@ -12,6 +12,14 @@ import {
   ROLE_PARAM,
   RULE_REPORT,
 } from '@core/messages'
+import {
+  formatTraceLine,
+  MEDIA_TRACE,
+  sanitizeEntries,
+  TRACE_DUMP,
+  type TraceEntry,
+  type TraceValue,
+} from '@core/trace'
 
 /** 최상위 탭이 맡는 컬럼. 나머지는 그 탭 안의 숨은 프레임이 맡는다. */
 const DECK_URL = `https://x.com/home?${ROLE_PARAM}=foryou&${DECK_PARAM}=1`
@@ -200,9 +208,179 @@ async function readBridgeStatus(force: boolean): Promise<unknown> {
   return value
 }
 
+// ─────────────────────────────────────────────────────────────────────────────
+// 재생 추적 — 기록의 흐름은 core/trace.ts 참고
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** 브리지가 받지 못하는 동안 들고 있는 줄 수의 상한. 넘치면 오래된 것부터 버린다. */
+const TRACE_HOLD_LIMIT = 5000
+/** 모아 보내는 간격. */
+const TRACE_FLUSH_MS = 2000
+/** 이만큼 조용하면 브리지와의 연결을 놓는다. 쓸 것이 없는데 남의 프로세스를 살려둘 이유가 없다. */
+const TRACE_IDLE_MS = 60_000
+/** 브리지가 닿지 않으면 이만큼 쉬었다가 다시 해 본다. */
+const TRACE_RETRY_MS = 60_000
+/** 한 번에 보내는 줄 수. 브라우저가 한 덩이를 1MB 에서 끊는다. */
+const TRACE_SEND_LIMIT = 500
+
+let traceLines: string[] = []
+let tracePort: chrome.runtime.Port | null = null
+/** 보냈지만 브리지가 받았다고 답하지 않은 묶음. 연결이 끊기면 되돌려 다시 보낸다. */
+const traceUnacked = new Map<string, string[]>()
+let traceFlushTimer: ReturnType<typeof setTimeout> | null = null
+let traceIdleTimer: ReturnType<typeof setTimeout> | null = null
+let traceDownUntil = 0
+
+function holdTrace(lines: string[]): void {
+  traceLines.push(...lines)
+  if (traceLines.length > TRACE_HOLD_LIMIT) traceLines = traceLines.slice(-TRACE_HOLD_LIMIT)
+  if (!traceFlushTimer) traceFlushTimer = setTimeout(flushTrace, TRACE_FLUSH_MS)
+}
+
+function closeTracePort(): void {
+  if (traceIdleTimer) clearTimeout(traceIdleTimer)
+  traceIdleTimer = null
+  const port = tracePort
+  tracePort = null
+  // 답을 못 받은 것은 줄 앞으로 되돌린다.
+  const back = [...traceUnacked.values()].flat()
+  traceUnacked.clear()
+  if (back.length > 0) traceLines = [...back, ...traceLines].slice(-TRACE_HOLD_LIMIT)
+  try {
+    port?.disconnect()
+  } catch {
+    // 이미 끊겼다.
+  }
+}
+
+function openTracePort(): chrome.runtime.Port | null {
+  if (tracePort) return tracePort
+  if (Date.now() < traceDownUntil) return null
+  let port: chrome.runtime.Port
+  try {
+    port = chrome.runtime.connectNative(HOST_NAME)
+  } catch {
+    traceDownUntil = Date.now() + TRACE_RETRY_MS
+    return null
+  }
+  port.onMessage.addListener((frame: { id?: string; body?: string }) => {
+    if (typeof frame?.id !== 'string' || typeof frame.body !== 'string') return
+    try {
+      const reply = JSON.parse(frame.body) as { ok?: unknown }
+      if (reply.ok === true) traceUnacked.delete(frame.id)
+    } catch {
+      // 읽지 못한 답이면 끊길 때 다시 보낸다.
+    }
+  })
+  port.onDisconnect.addListener(() => {
+    // 끊긴 까닭을 읽어 두어야 크로미움이 '확인하지 않은 오류' 를 띄우지 않는다.
+    void chrome.runtime.lastError
+    if (tracePort !== port) return
+    const delivered = traceUnacked.size === 0
+    closeTracePort()
+    // 보낸 것을 하나도 받지 못하고 끊겼으면 브리지가 없거나 넘어진 것이다. 잠시 쉰다.
+    if (!delivered) traceDownUntil = Date.now() + TRACE_RETRY_MS
+    if (traceLines.length > 0 && !traceFlushTimer) {
+      traceFlushTimer = setTimeout(flushTrace, Math.max(TRACE_FLUSH_MS, traceDownUntil - Date.now()))
+    }
+  })
+  tracePort = port
+  return port
+}
+
+function flushTrace(): void {
+  traceFlushTimer = null
+  if (traceLines.length === 0) return
+  const port = openTracePort()
+  if (!port) {
+    traceFlushTimer = setTimeout(flushTrace, Math.max(TRACE_FLUSH_MS, traceDownUntil - Date.now()))
+    return
+  }
+  while (traceLines.length > 0) {
+    const lines = traceLines.slice(0, TRACE_SEND_LIMIT)
+    traceLines = traceLines.slice(TRACE_SEND_LIMIT)
+    const id = crypto.randomUUID()
+    traceUnacked.set(id, lines)
+    try {
+      port.postMessage({ id, type: 'log', lines })
+    } catch {
+      closeTracePort()
+      traceDownUntil = Date.now() + TRACE_RETRY_MS
+      break
+    }
+  }
+  if (traceIdleTimer) clearTimeout(traceIdleTimer)
+  traceIdleTimer = setTimeout(closeTracePort, TRACE_IDLE_MS)
+}
+
+/** 백그라운드 자신이 남기는 기록. */
+function traceBackground(ev: string, data: Record<string, TraceValue> = {}): void {
+  const entry: TraceEntry = { t: Date.now(), ctx: 'background', ev, data }
+  holdTrace([formatTraceLine(entry, '-')])
+}
+
+const isXUrl = (url: string | undefined) => /^https:\/\/(?:[\w-]+\.)?x\.com\//.test(url ?? '')
+
+/**
+ * 브라우저가 '이 탭에서 소리가 난다' 고 알려 오는 순간 — 증상을 가장 곧바로 붙잡는 자리다.
+ *
+ * x.com 탭이 소리를 내기 시작했는데 그 탭이 앞에 있지 않으면 경보로 적고, 그 탭의
+ * 모든 프레임에 지금 떠 있는 영상을 전부 적게 한다. 무엇이 소리를 내는지는 그 기록에서
+ * `muted=0 paused=0` 인 것을 찾으면 된다.
+ */
+chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
+  if (changeInfo.audible === undefined || !isXUrl(tab.url)) return
+  const deck = /[?&]xdeck=1(?:&|$)/.test(tab.url ?? '')
+  void chrome.windows
+    .get(tab.windowId)
+    .catch(() => null)
+    .then((window) => {
+      const background = !tab.active || window?.focused === false
+      const ev = changeInfo.audible
+        ? background
+          ? 'ALERT audible-in-background'
+          : 'audible-on'
+        : 'audible-off'
+      traceBackground(ev, {
+        tab: tabId,
+        active: tab.active,
+        windowFocused: window?.focused ?? null,
+        deckParam: deck,
+        path: (() => {
+          try {
+            return new URL(tab.url ?? '').pathname
+          } catch {
+            return ''
+          }
+        })(),
+      })
+      if (changeInfo.audible) {
+        void chrome.tabs
+          .sendMessage(tabId, { type: TRACE_DUMP, reason: ev })
+          ?.catch?.(() => {})
+      }
+    })
+})
+
+/** 탭을 옮긴 순간. 무엇이 언제 뒤로 갔는지와 증상의 시각을 맞춰 보려고 남긴다. 주소는 적지 않는다. */
+chrome.tabs.onActivated.addListener(({ tabId, windowId }) => {
+  void chrome.tabs
+    .get(tabId)
+    .catch(() => null)
+    .then((tab) => traceBackground('tab-activated', { tab: tabId, window: windowId, x: isXUrl(tab?.url) }))
+})
+
 chrome.runtime.onMessage.addListener((message: unknown, sender, sendResponse) => {
   const type = (message as { type?: string } | null)?.type
   const payload = (message ?? {}) as Record<string, unknown>
+
+  if (type === MEDIA_TRACE) {
+    // 확장 자신(덱·중계)이 보낸 것만 받는다. 다른 확장이 같은 이름으로 보낼 수 없지만 가려 둔다.
+    if (sender.id !== chrome.runtime.id) return undefined
+    const where = `tab=${sender.tab?.id ?? '?'}/f=${sender.frameId ?? '?'}`
+    holdTrace(sanitizeEntries(payload.entries).map((entry) => formatTraceLine(entry, where)))
+    return undefined
+  }
 
   if (type === RULE_REPORT) {
     void ruleReport(sender.tab?.id).then(sendResponse)

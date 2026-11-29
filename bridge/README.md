@@ -37,8 +37,8 @@ install-bridge.bat    ← 더블클릭
 
 ## 무엇을 건드리나
 
-`HKEY_CURRENT_USER` 의 레지스트리 값, 이 폴더 안, 그리고 npm 전역 패키지(`codex` ·
-`claude` 갱신)뿐입니다. 관리자 권한이 필요 없고, 해제하면 등록 흔적이 남지 않습니다.
+`HKEY_CURRENT_USER` 의 레지스트리 값, 이 폴더 안, 저장소의 `logs/`, 그리고 npm 전역
+패키지(`codex` · `claude` 갱신)뿐입니다. 관리자 권한이 필요 없고, 해제하면 등록 흔적이 남지 않습니다.
 
 | 만들거나 건드리는 것 | 자리 |
 | --- | --- |
@@ -47,6 +47,7 @@ install-bridge.bat    ← 더블클릭
 | `host.bat` | 이 폴더. 윈도우는 네이티브 호스트로 실행 파일만 받아, `node` 를 부르는 한 줄이 필요합니다 |
 | 레지스트리 값 | `HKCU\...\NativeMessagingHosts\com.xdeck.bridge` (Chrome · Edge · Chromium · Brave · Whale), `HKCU\Software\Mozilla\NativeMessagingHosts\com.xdeck.bridge` (Firefox) |
 | `codex` · `claude` 최신 판 | npm 전역(`npm i -g`). 이미 깔린 것만 갱신하고, 둘 다 없을 때만 새로 깝니다 |
+| `logs/media-trace.log` | 이 폴더 한 단계 위(저장소)의 `logs/`. 덱이 보내는 재생 추적 기록을 적습니다. 5MB 마다 다음 파일로 넘기고 세 개까지 남깁니다 |
 
 깔려 있지 않은 브라우저에 등록해도 해가 없습니다 — 나중에 깔면 그대로 동작합니다.
 

@@ -1,6 +1,8 @@
 import { type PointerEvent, type SyntheticEvent, useEffect, useRef, useState } from 'react'
 import { MEDIA_MAX_HEIGHT, type MediaMode, type MediaSize } from '@core/settings'
+import { shortMediaSrc, type TraceValue } from '@core/trace'
 import type { TweetMedia } from '@core/types'
+import { traceNote } from '../../content/traceRelay'
 import { useColumnActivity } from '../columnActivity'
 import { GRID_SHARE, useColumnPixels } from '../columnWidth'
 import { usePageVisible } from '../hooks/usePageVisible'
@@ -303,11 +305,29 @@ function MediaItem({
   const wanted =
     playable && !failed && (engaged || (hoverPlay && pageVisible && (hovered || regionLeads)))
 
+  /**
+   * 재생 추적에 남기는 덱의 사정. 영상 요소만 봐서는 사용자가 켠 것인지 알 수 없다.
+   * 주소는 MAIN world 쪽 기록과 같은 모양으로 줄여 서로 맞춰 볼 수 있게 한다.
+   */
+  const note = (ev: string, extra: Record<string, TraceValue> = {}) =>
+    traceNote(ev, { src: shortMediaSrc(media.playbackUrl), kind: media.kind, ...extra })
+
   // 가려진 사이 마우스가 어디로 갔는지 모른다. 돌아와서 다시 가리킬 때 새로 잡는다.
   useEffect(() => {
     if (pageVisible) return
     setHovered(false)
     setRegionLeads(false)
+  }, [pageVisible])
+
+  // 소리를 켜 둔 영상은 탭을 옮겨도 계속 돈다. 그 사실을 남겨 두면 다른 탭에서 들린
+  // 소리가 이것인지 가릴 수 있다.
+  const engagedRef = useRef(engaged)
+  engagedRef.current = engaged
+  const playingRef = useRef(playing)
+  playingRef.current = playing
+  useEffect(() => {
+    if (pageVisible || !engagedRef.current) return
+    note('hidden-while-engaged', { playing: playingRef.current })
   }, [pageVisible])
 
   /**
@@ -446,6 +466,7 @@ function MediaItem({
     const onChange = () => {
       if (!holdsFullscreen(video)) return
       heldForFullscreen.current = true
+      note('engage', { cause: 'fullscreen' })
       setEngaged(true)
     }
     doc.addEventListener('fullscreenchange', onChange)
@@ -467,6 +488,7 @@ function MediaItem({
     let timer = 0
     const letGo = () => {
       heldForFullscreen.current = false
+      note('release', { cause: 'fullscreen-exit' })
       setEngaged(false)
     }
     const onChange = () => {
@@ -565,6 +587,7 @@ function MediaItem({
     if (!video) return
     // 이미 눌러서 보던 영상이면 빠져나온 뒤에도 그대로 돈다.
     if (!engaged) heldForFullscreen.current = true
+    if (!engaged) note('engage', { cause: 'fullscreen-button' })
     setEngaged(true)
     // 막힌 환경(권한 정책 등)이면 그 자리에서 계속 볼 뿐이다.
     video.requestFullscreen?.().catch(() => {})
@@ -600,6 +623,7 @@ function MediaItem({
           onOpen()
           return
         }
+        note('engage', { cause: 'click' })
         setEngaged(true)
         // 미리보기로 이미 돌고 있던 영상이면 브라우저가 이 클릭을 '세워라' 로 받는다.
         // 막아도 재생바 쪽으로 새는 자리가 있어, 보기로 한 영상은 다시 틀어 둔다.
@@ -634,13 +658,16 @@ function MediaItem({
           // 똑같이 다뤄 소리를 켠다. 되돌아 도느라 처음으로 돌아가는 것은 사용자가
           // 한 일이 아니므로 시작점 근처는 셈에서 뺀다.
           onSeeking={(event) => {
-            if (event.currentTarget.currentTime > 0.05) setEngaged(true)
+            if (event.currentTarget.currentTime <= 0.05) return
+            if (!engaged) note('engage', { cause: 'seek' })
+            setEngaged(true)
           }}
           // 재생바의 소리 단추로 켠 것도 눌러서 켠 것과 똑같이 다룬다. 그 단추는
           // 클릭으로 알려 오지 않으므로, 소리가 바뀐 것으로 알아챈다.
           onVolumeChange={(event) => {
             const video = event.currentTarget
             if (!isUserVolume({ silent, engaged, muted: video.muted })) return
+            if (!engaged) note('engage', { cause: 'volume', muted: video.muted })
             setEngaged(true)
             rememberVolume(video)
           }}

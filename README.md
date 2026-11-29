@@ -86,6 +86,8 @@ Claude 는 이미지를 만들지 못해 글자로만 답합니다. Codex 가 �
 
 카드 밀도(기본 · 조밀), 컬럼 테두리와 카드 구분선, 미디어 표시 방식(바로 표시 · 라벨만 · 숨김)과 크기(작게 ~ 원본 비율), 동영상 자동 재생, 다크 · 라이트 테마, 그리고 PC 에 설치된 글꼴을 불러와 지정하는 기능을 제공합니다.
 
+200자를 넘는 본문은 x.com 처럼 앞부분만 보이고 `더 보기` 로 그 자리에서 펼칩니다. 펼친 뒤에는 `접기` 로 되돌립니다. 번역문과 인용된 글도 같습니다.
+
 ### 놓치지 않는 수집
 
 - 목록을 내려 읽는 동안에는 새 글을 끼워넣지 않고 상단 배지에 모아둡니다
@@ -227,7 +229,7 @@ AMO 는 한 번 서명한 버전 번호를 다시 받지 않습니다. 그래서
 npm run check      # 타입 검사 + 테스트
 ```
 
-재는 대상은 일곱 갈래입니다.
+재는 대상은 아래와 같습니다.
 
 - **응답 파싱** — [src/core/parser.ts](src/core/parser.ts) 가 GraphQL 응답을 제대로 옮기는지. 리포스트 · 인용 · 알림 · 폴백 판정처럼 조용히 깨지는 자리를 봅니다
 - **DOM 판단 규칙** — [src/content/selectors.ts](src/content/selectors.ts) 의 탭 찾기, 알약 판별, 주인공 게시물 고르기, 사진 클릭 가로채기 등을 손으로 만든 최소 DOM 으로 확인합니다
@@ -240,6 +242,8 @@ npm run check      # 타입 검사 + 테스트
 - **Grok 번역** — 조각마다 이어 붙어 오는 응답을 제대로 잇는지, 같은 글을 두 번 묻지 않는지, 막히면 물러서는지. 실제 요청은 보내지 않습니다
 - **빌드 출력 자리** — `--out` · `XDECK_OUT` 을 어떻게 읽는지, 빌드 결과가 아닌 폴더를 지우지 않는지
 - **빌드 대상** — Firefox 용 매니페스트에 Firefox 가 모르는 키가 남지 않는지, 크로미움용은 버전 말고 아무것도 바뀌지 않는지
+- **본문 접기** — 글자 수를 눈에 보이는 글자로 세는지, 링크 · 멘션 · 해시태그 한가운데서 자르지 않는지
+- **재생 추적 기록** — 한 기록이 한 줄로 남는지, 파일이 차면 다음 파일로 넘기는지. 임시 폴더에 실제로 써 봅니다
 
 셀렉터가 **실제 x.com 에 지금도 걸리는지** 는 손으로 만든 DOM 으로는 알 수 없습니다. 그건 진짜 화면을 떠 넣는 [tests/fixtures/](tests/fixtures/README.md) 쪽이 맡습니다. 픽스처에는 계정 정보가 들어 있어 저장소에 올리지 않으며, 없으면 해당 테스트만 건너뛰고 나머지는 그대로 돕니다. 뜨는 방법은 [tests/fixtures/README.md](tests/fixtures/README.md) 에 있습니다.
 
@@ -337,7 +341,7 @@ x.com 은 `frame-ancestors 'self'` 로 임베드를 막는데, 이는 곧 **x.co
 ```
 x.com/home?xdeck_role=foryou&xdeck=1        ← 확장 아이콘이 여는 탭 (홈 화면에 자동으로 얹힐 때는 이 표시가 없습니다)
 ├─ interceptor.js  (MAIN world)     fetch/XHR 응답을 복제해 넘기고, 문서를 항상 '보임' 으로 유지, Grok 번역 요청
-├─ bridge.js       (ISOLATED)       자식 프레임 전용 진입점
+├─ bridge.js       (ISOLATED)       자식 프레임 진입점, 재생 추적 기록을 배경 워커로 중계
 ├─ deck.js         (ISOLATED)       그림자 DOM 에 덱 UI 를 얹고, 이 문서가 '추천' 을 직접 수집
 └─ 숨은 iframe
    ├─ x.com/home?xdeck_role=following            ← 팔로잉 담당
@@ -376,6 +380,22 @@ x.com/home?xdeck_role=foryou&xdeck=1        ← 확장 아이콘이 여는 탭 (
 번개를 끄면 그 자리에서 최신 글을 받아옵니다. 절전 중에도 **새로고침 단추는 그대로 동작합니다** — 절전이 막는 것은 저절로 도는 일이지 직접 누르는 조작이 아닙니다.
 
 탭이 가려졌는지로 자동 판단하지는 않습니다. 모니터가 둘이면 다른 일을 하는 동안에도 덱은 브라우저가 보기에 '보이는' 탭이라, 그 값으로는 가려낼 수 없습니다.
+
+### 재생 추적 기록
+
+다른 탭을 보는 동안 덱 탭에서 영상이나 소리가 도는 일이 간헐적으로 있어, 그 원인을 되짚으려고 재생에 닿는 일을 늘 적어 둡니다. 기록은 이 저장소의 **`logs/media-trace.log`** 에 쌓입니다. 확장은 파일을 쓸 수 없으므로 사진 번역 브리지([bridge/traceLog.mjs](bridge/traceLog.mjs))가 대신 쓰며, 그래서 **브리지가 등록되어 있어야** 남습니다.
+
+```
+덱이 얹힌 문서 · 숨은 프레임 (interceptor.js, MAIN world)   영상 이벤트 · 떼어낸 재생 · 탭 가려짐 · 경보
+덱 (deck.js)                                                사용자가 영상을 보기로 한 순간과 그 까닭
+   └─ bridge.js → 배경 워커                                 + 브라우저가 알려주는 '이 탭에서 소리가 난다' · 탭 전환
+        └─ connectNative → bridge/host.mjs → logs/media-trace.log
+```
+
+- 한 줄이 기록 하나입니다 — `시각 tab=탭/f=프레임 [문서] 사건 키=값 …`
+- 증상 자리는 `ALERT` 로 시작합니다. 가려진 탭에서 도는 영상(`ALERT playing-unseen`), 앞에 있지 않은 x.com 탭이 소리를 내기 시작한 순간(`ALERT audible-in-background`)이 그것이고, 뒤의 경우에는 그 탭의 모든 프레임이 지금 떠 있는 영상을 전부 적습니다(`dump-media`)
+- 파일이 5MB 를 넘으면 `media-trace.1.log` 로 넘기고 세 개까지 남깁니다
+- 게시물 id 와 탭 번호가 들어 있어 `.gitignore` 로 막아 두었습니다. 어디로도 보내지 않습니다
 
 ### 사진은 그 자리에 필요한 만큼만 받습니다
 
@@ -490,21 +510,22 @@ x.com 의 내부 뮤테이션을 직접 호출하려면 요청 서명까지 위�
 
 ```
 src/
-├─ background/    서비스 워커 (덱 탭 열기 · 규칙 상태 조회)
+├─ background/    서비스 워커 (덱 탭 열기 · 규칙 상태 조회 · 브리지 중계 · 재생 추적 기록 모으기)
 ├─ content/       x.com 문서에서 도는 코드 (수집기 · 선택자 · 동작)
 ├─ injected/      MAIN world 인터셉터
 ├─ core/          양쪽이 함께 쓰는 순수 로직 (타입 · 파서 · DB · 설정)
 └─ ui/            덱 UI (React)
 
-bridge/          사진 번역용 네이티브 메시징 호스트 (선택 기능. 확장 번들에 들어가지 않습니다)
+bridge/          사진 번역 · 재생 추적 기록용 네이티브 메시징 호스트 (확장 번들에 들어가지 않습니다)
+logs/            재생 추적 기록. 브리지가 씁니다 (커밋하지 않습니다)
 scripts/         빌드 오케스트레이터와 그 곁가지 (빌드 대상 · 출력 자리 결정 · Firefox 서명 · 아이콘 · 확장 키 생성)
 build.bat        두 번 눌러 굽는 길 (윈도우). 감시 모드는 dev.bat
 
 tests/
-├─ core/          파서 · 설정 · 세션 힌트 · Grok 응답 해석 테스트
+├─ core/          파서 · 설정 · 세션 힌트 · Grok 응답 해석 · 재생 추적 기록 형식 테스트
 ├─ content/       선택자 판단 규칙 · 강제 갱신 사다리 · 번역 도착 언어 · Papago 주소 · Grok 묻는 빈도 테스트 (손으로 만든 DOM)
 ├─ ui/            표시 형식 · 안 본 수 세기 · 계정 읽기 · 카드 클릭 판정 · 라이트박스 넘기기 테스트
-├─ bridge/        사진 번역 브리지의 실패 문구 · codex 설정 자동 수리 · 등록 대상 테스트
+├─ bridge/        사진 번역 브리지의 실패 문구 · codex 설정 자동 수리 · 등록 대상 · 추적 기록 파일 쓰기 테스트
 ├─ scripts/       빌드 대상 · 출력 자리 결정 · 서명 전 점검 · 버전 올림 테스트
 ├─ fixtures/      실제 x.com 화면을 떠 온 파일 (커밋하지 않습니다)
 └─ setup/         happy-dom 보정
@@ -527,6 +548,7 @@ tests/
 | [bridge/codex-config.mjs](bridge/codex-config.mjs) | codex 가 자기 `config.toml` 때문에 못 뜰 때 그 줄을 꺼줍니다 (원본은 `.bak` 로 보관) |
 | [bridge/install.mjs](bridge/install.mjs) | 그 호스트를 브라우저에 등록·해제하고, `codex` · `claude` 를 최신 판으로 받습니다 (최초 1회) |
 | [bridge/hosts.mjs](bridge/hosts.mjs) | 어느 브라우저에 어떤 모양으로 등록할지 정합니다 (크로미움 계열 · Firefox) |
+| [bridge/traceLog.mjs](bridge/traceLog.mjs) | 재생 추적 기록을 `logs/media-trace.log` 에 덧붙이고, 차면 다음 파일로 넘깁니다 |
 | [src/content/thread.ts](src/content/thread.ts) | 컬럼에 없는 타래 글을 받아옵니다. 상세 페이지를 숨은 프레임에 잠깐 띄워 x.com 이 받아온 대화를 넘겨받습니다 |
 | [src/content/frameQueue.ts](src/content/frameQueue.ts) | 숨은 프레임을 띄우고, 그 작업을 하나씩 줄 세웁니다 |
 | [src/content/frameBlock.ts](src/content/frameBlock.ts) | 프레임이 막힌 원인(CSP vs X-Frame-Options)을 가려내는 관측점 |
@@ -538,6 +560,9 @@ tests/
 | [src/core/types.ts](src/core/types.ts) | 컬럼 종류와 데이터 모델의 단일 정의 |
 | [src/core/role.ts](src/core/role.ts) | 이 문서가 덱인지 · 어느 컬럼 담당인지의 판정. 덱과 인터셉터가 함께 씁니다 |
 | [src/core/playback.ts](src/core/playback.ts) | 어느 영상을 틀지 않을지의 판정. 인터셉터가 씁니다 |
+| [src/injected/mediaTrace.ts](src/injected/mediaTrace.ts) | 재생 추적기. 영상 이벤트와 탭이 가려진 순간을 적고, 가려진 채 도는 영상을 경보로 남깁니다 |
+| [src/content/traceRelay.ts](src/content/traceRelay.ts) | 그 기록을 배경 워커로 나릅니다. 덱이 남기는 기록(영상을 보기로 한 까닭)도 이 길로 갑니다 |
+| [src/core/trace.ts](src/core/trace.ts) | 재생 추적 기록의 모양 · 한 줄로 옮기는 규칙 |
 | [src/ui/](src/ui/) | 덱 UI. x.com DOM 을 아는 코드가 한 줄도 없습니다 |
 | [scripts/out-dir.mjs](scripts/out-dir.mjs) | 빌드 결과를 놓을 자리를 고릅니다. 남의 폴더를 지우지 않게 막고, 동기화 폴더면 알려줍니다 |
 | [scripts/sign-firefox.mjs](scripts/sign-firefox.mjs) · [sign-check.mjs](scripts/sign-check.mjs) · [release.mjs](scripts/release.mjs) | 버전을 올려 Firefox 용으로 굽고 AMO 에 맡겨 서명받습니다. 빈 열쇠는 맡기기 전에 막고, 실패하면 버전을 되돌립니다 |
@@ -552,12 +577,12 @@ tests/
 | 권한 | 필요한 이유 |
 | --- | --- |
 | `storage` · `unlimitedStorage` | 설정 저장과 게시물 보관(IndexedDB)에 사용합니다 |
-| `tabs` | 확장 아이콘을 눌렀을 때 덱 탭을 열고, 이미 열린 탭을 다시 찾아옵니다 |
+| `tabs` | 확장 아이콘을 눌렀을 때 덱 탭을 열고, 이미 열린 탭을 다시 찾아옵니다. 재생 추적 기록에서는 x.com 탭이 소리를 내기 시작한 순간과 탭 전환을 알아채는 데 씁니다 (주소는 적지 않습니다) |
 | `declarativeNetRequest` | x.com 응답의 `X-Frame-Options` 헤더를 제거합니다. `frame-ancestors 'self'` 는 동일 출처 임베드를 허용하지만 `X-Frame-Options: DENY` 는 동일 출처까지 막기 때문에, 이 헤더를 걷어내야 수집 프레임을 띄울 수 있습니다. 광고·분석 도메인 차단에도 같은 권한을 씁니다 |
 | `declarativeNetRequestFeedback` | 프레임이 막혔을 때 규칙이 실제로 적용되었는지 진단합니다 |
 | `host_permissions: https://x.com/*` | 덱과 수집기가 도는 도메인입니다 |
 | `host_permissions: https://papago.naver.com/*` | 게시물 번역에 Papago 화면을 빌려 씁니다. 유료 API 대신 사람이 쓰는 번역 화면을 보이지 않는 프레임에 띄우고, 그 안에서 도는 스크립트가 결과만 덱으로 넘깁니다 |
-| `nativeMessaging` | 사진 번역 브리지를 부르는 데 씁니다. 등록해 둔 그 프로그램 하나만 켤 수 있으며, 사진 번역을 켜지 않으면 한 번도 쓰이지 않습니다 |
+| `nativeMessaging` | 사진 번역 브리지를 부르는 데 씁니다. 등록해 둔 그 프로그램 하나만 켤 수 있습니다. 재생 추적 기록을 파일로 남길 때도 같은 브리지를 씁니다 — 브리지를 등록하지 않았으면 기록이 남지 않을 뿐 나머지 동작에는 영향이 없습니다 |
 
 규칙은 [rules.json](rules.json) 에 전부 적혀 있습니다. 헤더를 걷어내는 x.com 규칙, 번역 프레임을 위한 papago.naver.com 규칙, 그리고 광고·분석 도메인 차단 규칙 세 갈래입니다. 뒤의 둘은 `initiatorDomains` 로 **x.com 문서가 시작한 요청에만** 걸립니다.
 
@@ -585,6 +610,7 @@ tests/
 - 로그인은 x.com 이 직접 처리하며, 확장은 아이디 · 비밀번호 · 토큰을 저장하지 않습니다. Grok 번역을 물을 때만 x.com 화면이 하듯 `ct0` 쿠키 값을 요청 머리에 실으며, 이 요청은 x.com 자신의 서버(`api.x.com`)로만 가고 글 번호 하나만 담습니다
 - 분석 도구나 원격 스크립트를 포함하지 않습니다
 - 설정의 **보관 데이터 비우기** 로 저장된 게시물과 쟁여둔 번역을 언제든 전부 삭제할 수 있습니다
+- [재생 추적 기록](#재생-추적-기록)은 이 PC 의 `logs/` 폴더에만 남습니다. 게시물 id · 탭 번호 · 영상 파일 이름이 들어 있으며, 지워도 동작에는 영향이 없습니다
 
 ### 사진 번역을 켠 경우
 
