@@ -383,18 +383,18 @@ x.com/home?xdeck_role=foryou&xdeck=1        ← 확장 아이콘이 여는 탭 (
 
 ### 재생 추적 기록
 
-다른 탭을 보는 동안 덱 탭에서 영상이나 소리가 도는 일이 간헐적으로 있어, 그 원인을 되짚으려고 재생에 닿는 일을 늘 적어 둡니다. 기록은 이 저장소의 **`logs/media-trace.log`** 에 쌓입니다. 확장은 파일을 쓸 수 없으므로 사진 번역 브리지([bridge/traceLog.mjs](bridge/traceLog.mjs))가 대신 쓰며, 그래서 **브리지가 등록되어 있어야** 남습니다.
+다른 탭을 보는 동안 덱 탭에서 영상이나 소리가 도는 일이 간헐적으로 있어, 그 원인을 되짚으려고 재생에 닿는 일을 늘 적어 둡니다. 기록은 이 저장소의 **`logs/media-trace-<PC 이름>.log`** 에 쌓입니다. PC 이름(`hostname`)마다 파일이 따로라, 저장소를 OneDrive 등으로 여러 PC 가 함께 써도 기록이 섞이지 않습니다. 확장은 파일을 쓸 수 없으므로 사진 번역 브리지([bridge/traceLog.mjs](bridge/traceLog.mjs))가 대신 쓰며, 그래서 **브리지가 등록되어 있어야** 남습니다.
 
 ```
 덱이 얹힌 문서 · 숨은 프레임 (interceptor.js, MAIN world)   영상 이벤트 · 떼어낸 재생 · 탭 가려짐 · 경보
 덱 (deck.js)                                                사용자가 영상을 보기로 한 순간과 그 까닭
    └─ bridge.js → 배경 워커                                 + 브라우저가 알려주는 '이 탭에서 소리가 난다' · 탭 전환
-        └─ connectNative → bridge/host.mjs → logs/media-trace.log
+        └─ connectNative → bridge/host.mjs → logs/media-trace-<PC 이름>.log
 ```
 
 - 한 줄이 기록 하나입니다 — `시각 tab=탭/f=프레임 [문서] 사건 키=값 …`
 - 증상 자리는 `ALERT` 로 시작합니다. 가려진 탭에서 도는 영상(`ALERT playing-unseen`), 앞에 있지 않은 x.com 탭이 소리를 내기 시작한 순간(`ALERT audible-in-background`)이 그것이고, 뒤의 경우에는 그 탭의 모든 프레임이 지금 떠 있는 영상을 전부 적습니다(`dump-media`)
-- 파일이 5MB 를 넘으면 `media-trace.1.log` 로 넘기고 세 개까지 남깁니다
+- 파일이 5MB 를 넘으면 `media-trace-<PC 이름>.1.log` 로 넘기고 세 개까지 남깁니다
 - 게시물 id 와 탭 번호가 들어 있어 `.gitignore` 로 막아 두었습니다. 어디로도 보내지 않습니다
 
 ### 사진은 그 자리에 필요한 만큼만 받습니다
@@ -548,7 +548,7 @@ tests/
 | [bridge/codex-config.mjs](bridge/codex-config.mjs) | codex 가 자기 `config.toml` 때문에 못 뜰 때 그 줄을 꺼줍니다 (원본은 `.bak` 로 보관) |
 | [bridge/install.mjs](bridge/install.mjs) | 그 호스트를 브라우저에 등록·해제하고, `codex` · `claude` 를 최신 판으로 받습니다 (최초 1회) |
 | [bridge/hosts.mjs](bridge/hosts.mjs) | 어느 브라우저에 어떤 모양으로 등록할지 정합니다 (크로미움 계열 · Firefox) |
-| [bridge/traceLog.mjs](bridge/traceLog.mjs) | 재생 추적 기록을 `logs/media-trace.log` 에 덧붙이고, 차면 다음 파일로 넘깁니다 |
+| [bridge/traceLog.mjs](bridge/traceLog.mjs) | 재생 추적 기록을 PC 마다 따로 `logs/media-trace-<PC 이름>.log` 에 덧붙이고, 차면 다음 파일로 넘깁니다 |
 | [src/content/thread.ts](src/content/thread.ts) | 컬럼에 없는 타래 글을 받아옵니다. 상세 페이지를 숨은 프레임에 잠깐 띄워 x.com 이 받아온 대화를 넘겨받습니다 |
 | [src/content/frameQueue.ts](src/content/frameQueue.ts) | 숨은 프레임을 띄우고, 그 작업을 하나씩 줄 세웁니다 |
 | [src/content/frameBlock.ts](src/content/frameBlock.ts) | 프레임이 막힌 원인(CSP vs X-Frame-Options)을 가려내는 관측점 |

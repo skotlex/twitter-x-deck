@@ -48,7 +48,7 @@ install-bridge.bat    ← 더블클릭
 | 레지스트리 값 | `HKCU\...\NativeMessagingHosts\com.xdeck.bridge` (Chrome · Edge · Chromium · Brave · Whale), `HKCU\Software\Mozilla\NativeMessagingHosts\com.xdeck.bridge` (Firefox) |
 | `codex` · `claude` 최신 판 | npm 전역(`npm i -g`). 이미 깔린 것만 갱신하고, 둘 다 없을 때만 새로 깝니다 |
 | 옛 매니페스트 | 예전 판은 매니페스트를 이 폴더에 썼습니다. 등록·해제할 때 이 PC 가 쓴 것만 치우고, 다른 PC 가 쓴 것은 그 PC 가 다시 등록할 때까지 둡니다 |
-| `logs/media-trace.log` | 이 폴더 한 단계 위(저장소)의 `logs/`. 덱이 보내는 재생 추적 기록을 적습니다. 5MB 마다 다음 파일로 넘기고 세 개까지 남깁니다 |
+| `logs/media-trace-<PC 이름>.log` | 이 폴더 한 단계 위(저장소)의 `logs/`. PC 마다 파일이 따로입니다. 덱이 보내는 재생 추적 기록을 적습니다. 5MB 마다 다음 파일로 넘기고 세 개까지 남깁니다 |
 
 깔려 있지 않은 브라우저에 등록해도 해가 없습니다 — 나중에 깔면 그대로 동작합니다.
 
