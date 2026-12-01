@@ -15,6 +15,8 @@ import {
   HOST_NAME,
   REGISTRATIONS,
   hostManifest,
+  isOwnManifest,
+  manifestDir,
   manifestFileName,
   registryPath,
 } from '../../bridge/hosts.mjs'
@@ -74,5 +76,44 @@ describe('REGISTRATIONS', () => {
   it('크로미움 계열 다섯은 그대로 남아 있다', () => {
     const chromium = REGISTRATIONS.filter((r) => r.family === 'chromium').map((r) => r.label)
     expect(chromium).toEqual(['Chrome', 'Edge', 'Chromium', 'Brave', 'Whale'])
+  })
+})
+
+describe('manifestDir', () => {
+  // 저장소는 OneDrive 로 여러 PC 가 함께 쓴다. 매니페스트에는 그 PC 의 절대 경로가 박히므로
+  // 저장소 안에 두면 마지막으로 등록한 PC 가 다른 PC 의 등록을 덮어쓴다 — 실제로 그랬다.
+  it('PC 마다 따로인 LOCALAPPDATA 아래에 둔다', () => {
+    const dir = manifestDir({ LOCALAPPDATA: String.raw`C:\Users\me\AppData\Local` }, String.raw`C:\Users\me`)
+    expect(dir).toBe(String.raw`C:\Users\me\AppData\Local\XDeck\bridge`)
+  })
+
+  it('LOCALAPPDATA 가 없으면 홈 폴더의 같은 자리로', () => {
+    expect(manifestDir({}, String.raw`C:\Users\me`)).toBe(String.raw`C:\Users\me\AppData\Local\XDeck\bridge`)
+  })
+
+  it('저장소 안을 가리키지 않는다', () => {
+    const repo = resolve(here, '../..')
+    const dir = manifestDir(process.env)
+    expect(dir.toLowerCase().startsWith(repo.toLowerCase())).toBe(false)
+  })
+})
+
+describe('isOwnManifest', () => {
+  const launcher = String.raw`C:\Users\me\OneDrive\덱\bridge\host.bat`
+
+  it('이 PC 의 실행 파일을 가리키는 옛 매니페스트만 내 것이다', () => {
+    expect(isOwnManifest(hostManifest('chromium', launcher), launcher)).toBe(true)
+    // 대소문자만 다른 것은 윈도우에서 같은 경로다.
+    expect(isOwnManifest(hostManifest('chromium', launcher.toUpperCase()), launcher)).toBe(true)
+  })
+
+  it('다른 PC 가 쓴 것은 지우지 않는다 — 그 PC 가 아직 그걸 보고 있다', () => {
+    const other = String.raw`C:\Users\other\OneDrive\덱\bridge\host.bat`
+    expect(isOwnManifest(hostManifest('firefox', other), launcher)).toBe(false)
+  })
+
+  it('모양이 틀린 것은 내 것이 아니다', () => {
+    expect(isOwnManifest(null, launcher)).toBe(false)
+    expect(isOwnManifest({}, launcher)).toBe(false)
   })
 })

@@ -37,16 +37,17 @@ install-bridge.bat    ← 더블클릭
 
 ## 무엇을 건드리나
 
-`HKEY_CURRENT_USER` 의 레지스트리 값, 이 폴더 안, 저장소의 `logs/`, 그리고 npm 전역
+`HKEY_CURRENT_USER` 의 레지스트리 값, `%LOCALAPPDATA%\XDeck\bridge`, 이 폴더의 `host.bat`, 저장소의 `logs/`, 그리고 npm 전역
 패키지(`codex` · `claude` 갱신)뿐입니다. 관리자 권한이 필요 없고, 해제하면 등록 흔적이 남지 않습니다.
 
 | 만들거나 건드리는 것 | 자리 |
 | --- | --- |
-| `com.xdeck.bridge.json` | 이 폴더. 무엇을 실행할지 적은 매니페스트 (크로미움 계열용) |
-| `com.xdeck.bridge.firefox.json` | 이 폴더. 같은 내용의 Firefox 용 매니페스트. Firefox 는 허락할 확장을 다른 키(`allowed_extensions`)로 읽어 파일을 따로 둡니다 |
-| `host.bat` | 이 폴더. 윈도우는 네이티브 호스트로 실행 파일만 받아, `node` 를 부르는 한 줄이 필요합니다 |
+| `com.xdeck.bridge.json` | `%LOCALAPPDATA%\XDeck\bridge`. 무엇을 실행할지 적은 매니페스트 (크로미움 계열용). 이 PC 의 절대 경로가 박혀 있어, 동기화되는 저장소가 아닌 PC 마다 따로인 자리에 둡니다 |
+| `com.xdeck.bridge.firefox.json` | 같은 자리. 같은 내용의 Firefox 용 매니페스트. Firefox 는 허락할 확장을 다른 키(`allowed_extensions`)로 읽어 파일을 따로 둡니다 |
+| `host.bat` | 이 폴더. 윈도우는 네이티브 호스트로 실행 파일만 받아, `node` 를 부르는 한 줄이 필요합니다. 자기 자리를 스스로 찾아 어느 PC 에서나 내용이 같으므로 해제할 때도 지우지 않습니다 |
 | 레지스트리 값 | `HKCU\...\NativeMessagingHosts\com.xdeck.bridge` (Chrome · Edge · Chromium · Brave · Whale), `HKCU\Software\Mozilla\NativeMessagingHosts\com.xdeck.bridge` (Firefox) |
 | `codex` · `claude` 최신 판 | npm 전역(`npm i -g`). 이미 깔린 것만 갱신하고, 둘 다 없을 때만 새로 깝니다 |
+| 옛 매니페스트 | 예전 판은 매니페스트를 이 폴더에 썼습니다. 등록·해제할 때 이 PC 가 쓴 것만 치우고, 다른 PC 가 쓴 것은 그 PC 가 다시 등록할 때까지 둡니다 |
 | `logs/media-trace.log` | 이 폴더 한 단계 위(저장소)의 `logs/`. 덱이 보내는 재생 추적 기록을 적습니다. 5MB 마다 다음 파일로 넘기고 세 개까지 남깁니다 |
 
 깔려 있지 않은 브라우저에 등록해도 해가 없습니다 — 나중에 깔면 그대로 동작합니다.

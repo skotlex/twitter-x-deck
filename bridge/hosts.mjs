@@ -10,6 +10,8 @@
  * 서로의 키를 모르는 브라우저가 매니페스트를 거부할 수 있어 파일을 따로 둔다.
  * 실제로 쓰고 지우는 일은 install.mjs 가 한다. 여기는 무엇을 쓸지만 정한다.
  */
+import { homedir } from 'node:os'
+import { win32 } from 'node:path'
 import { GECKO_ID } from '../scripts/target.mjs'
 
 export const HOST_NAME = 'com.xdeck.bridge'
@@ -38,7 +40,34 @@ export function registryPath(base) {
   return `HKCU\\${base}\\NativeMessagingHosts\\${HOST_NAME}`
 }
 
-/** 그 계열이 읽을 호스트 매니페스트의 파일 이름 (bridge/ 안). */
+/**
+ * 호스트 매니페스트를 둘 폴더 — 이 PC 만의 자리.
+ *
+ * 매니페스트에는 실행 파일의 절대 경로가 박힌다. 저장소는 OneDrive 로 여러 PC 가 함께
+ * 쓰는데 PC 마다 사용자 폴더가 달라(`C:\Users\a` · `C:\Users\b`) 경로도 다르다.
+ * 저장소 안에 두면 마지막으로 등록한 PC 의 경로가 동기화로 다른 PC 의 것을 덮어,
+ * 그 PC 의 브라우저는 조용히 브리지를 못 찾았다. `LOCALAPPDATA` 는 동기화되지 않는다.
+ *
+ * `host.bat` 은 저장소에 그대로 둔다. `%~dp0` 로 자기 자리를 찾아 어느 PC 에서나
+ * 내용이 같으므로 동기화돼도 해가 없다.
+ */
+export function manifestDir(env = process.env, home = homedir()) {
+  const local = env.LOCALAPPDATA || win32.join(home, 'AppData', 'Local')
+  return win32.join(local, 'XDeck', 'bridge')
+}
+
+/**
+ * 저장소 `bridge/` 에 남은 옛 매니페스트가 이 PC 가 쓴 것인가.
+ *
+ * 옛 자리의 파일은 동기화로 모든 PC 가 함께 본다. 다른 PC 가 쓴 것은 그 PC 의 레지스트리가
+ * 아직 가리키고 있을 수 있어, 이 PC 의 실행 파일을 가리키는 것만 치운다.
+ */
+export function isOwnManifest(manifest, launcherPath) {
+  const path = manifest && typeof manifest === 'object' ? manifest.path : undefined
+  return typeof path === 'string' && path.toLowerCase() === launcherPath.toLowerCase()
+}
+
+/** 그 계열이 읽을 호스트 매니페스트의 파일 이름. */
 export function manifestFileName(family) {
   return family === 'firefox' ? `${HOST_NAME}.firefox.json` : `${HOST_NAME}.json`
 }

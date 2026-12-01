@@ -9,14 +9,14 @@
  * 아무 실행파일이나 켜게 만들 수 있다는 뜻이라, 막혀 있는 것이 맞다. 그래서 이
  * 한 번만 사람이 돌린다.
  *
- * 등록이 손대는 자리는 `HKEY_CURRENT_USER` 와 이 폴더뿐이다 — 관리자 권한이 필요 없고,
- * 해제하면 흔적이 남지 않는다.
+ * 등록이 손대는 자리는 `HKEY_CURRENT_USER` · `%LOCALAPPDATA%\XDeck\bridge` · 이 폴더의
+ * `host.bat` 뿐이다 — 관리자 권한이 필요 없고, 해제하면 흔적이 남지 않는다.
  *
  * 등록하는 김에 `codex` · `claude` 도 최신으로 받아둔다. 브리지가 부르는 것이 그 둘이고,
  * 판이 낡으면 넘어지는 쪽은 브리지가 아니라 그쪽이다. 받기 싫으면 `--skip-update`.
  */
 import { execFileSync, execSync } from 'node:child_process'
-import { existsSync, writeFileSync, unlinkSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
@@ -25,6 +25,8 @@ import {
   GECKO_ID,
   REGISTRATIONS,
   hostManifest,
+  isOwnManifest,
+  manifestDir,
   manifestFileName,
   registryPath,
 } from './hosts.mjs'
@@ -32,8 +34,28 @@ import {
 const here = dirname(fileURLToPath(import.meta.url))
 const launcherPath = join(here, 'host.bat')
 
+/** 매니페스트를 두는 이 PC 만의 폴더 (`hosts.mjs` 의 `manifestDir` 참고). */
+const localDir = manifestDir()
+
 /** 그 계열의 호스트 매니페스트가 놓일 자리. 레지스트리 값이 이 경로를 가리킨다. */
-const manifestPath = (family) => join(here, manifestFileName(family))
+const manifestPath = (family) => join(localDir, manifestFileName(family))
+
+/**
+ * 예전에 저장소 `bridge/` 에 쓰던 매니페스트 가운데 이 PC 가 쓴 것을 치운다.
+ * 다른 PC 가 쓴 것은 그 PC 가 다시 등록할 때까지 그대로 둔다.
+ */
+function removeOwnLegacyManifests() {
+  for (const family of FAMILIES) {
+    const legacy = join(here, manifestFileName(family))
+    try {
+      if (!isOwnManifest(JSON.parse(readFileSync(legacy, 'utf8')), launcherPath)) continue
+      unlinkSync(legacy)
+      console.log(`  정리  옛 자리의 ${manifestFileName(family)}`)
+    } catch {
+      // 없거나 읽을 수 없다. 건드리지 않는다.
+    }
+  }
+}
 
 /**
  * 브리지가 부르는 두 명령.
@@ -132,6 +154,7 @@ function install() {
   // node 를 부르는 한 줄짜리 배치를 끼운다.
   writeFileSync(launcherPath, ['@echo off', `node "%~dp0host.mjs" %*`, ''].join('\r\n'), 'utf8')
 
+  mkdirSync(localDir, { recursive: true })
   for (const family of FAMILIES) {
     writeFileSync(
       manifestPath(family),
@@ -153,8 +176,11 @@ function install() {
     }
   }
 
+  removeOwnLegacyManifests()
+
   console.log('')
   console.log('  브리지를 등록했습니다.')
+  console.log(`  매니페스트  ${localDir}`)
   console.log(`  확장 ID  ${CHROMIUM_EXTENSION_ID} (크로미움 계열) · ${GECKO_ID} (Firefox)`)
 
   // 등록이 먼저다. 내려받기는 오래 걸리고 망을 타므로, 여기서 무엇이 어긋나도
@@ -176,13 +202,22 @@ function uninstall() {
       // 애초에 없던 것. 지울 것이 없으면 그것으로 됐다.
     }
   }
-  for (const path of [...FAMILIES.map(manifestPath), launcherPath]) {
+  // host.bat 은 동기화되는 저장소에 있어 다른 PC 도 쓴다. 여기서 지우지 않는다.
+  for (const path of FAMILIES.map(manifestPath)) {
     try {
       unlinkSync(path)
     } catch {
       // 이미 없다.
     }
   }
+  for (const dir of [localDir, dirname(localDir)]) {
+    try {
+      rmdirSync(dir)
+    } catch {
+      // 비어 있지 않거나 이미 없다.
+    }
+  }
+  removeOwnLegacyManifests()
   console.log('')
   console.log('  브리지 등록을 해제했습니다.')
   console.log('')
