@@ -6,7 +6,14 @@
  * 초당 170~640 번 되풀이하며 코어 하나를 태우던 것 — 을 막기 위한 자리다.
  */
 import { describe, expect, it } from 'vitest'
-import { blocksPlayback, createStopLedger, isDeckMedia, STOP_LIMIT } from '@core/playback'
+import {
+  blocksPlayback,
+  createStopLedger,
+  hasMediaSource,
+  isDeckMedia,
+  planPlay,
+  STOP_LIMIT,
+} from '@core/playback'
 
 describe('blocksPlayback', () => {
   it('수집 프레임의 영상은 가림막과 무관하게 세운다', () => {
@@ -98,5 +105,47 @@ describe('createStopLedger', () => {
 
     for (let i = 0; i < STOP_LIMIT; i += 1) expect(ledger.allow(media)).toBe(true)
     expect(ledger.allow(media)).toBe(false)
+  })
+})
+
+describe('hasMediaSource', () => {
+  it('src 속성이나 srcObject 가 물려 있으면 떼어낼 것이 있다', () => {
+    const withSrc = document.createElement('video')
+    withSrc.setAttribute('src', 'https://video.twimg.com/a.mp4')
+    expect(hasMediaSource(withSrc)).toBe(true)
+
+    const withStream = document.createElement('video')
+    Object.defineProperty(withStream, 'srcObject', { value: {}, configurable: true })
+    expect(hasMediaSource(withStream)).toBe(true)
+  })
+
+  it('이미 떼어낸 영상은 떼어낼 것이 없다', () => {
+    expect(hasMediaSource(document.createElement('video'))).toBe(false)
+  })
+})
+
+describe('planPlay', () => {
+  it('보는 사람이 있으면 그대로 틀어준다', () => {
+    expect(planPlay({ unseen: false, hasSource: true, gaveUp: false })).toBe('pass')
+    expect(planPlay({ unseen: false, hasSource: false, gaveUp: false })).toBe('pass')
+  })
+
+  it('아무도 안 보는 영상은 떼어낸다', () => {
+    expect(planPlay({ unseen: true, hasSource: true, gaveUp: false })).toBe('detach')
+  })
+
+  it('이미 떼어낸 빈 영상의 재생 요청은 셈 없이 삼킨다', () => {
+    // x.com 은 떼어낸 직후 같은 밀리초 안에 play() 를 몇 번 더 부른다. 그걸 세면
+    // 한 번의 시도만으로 한도가 차 포기했고, 빈 채로 '재생 중' 인 영상이 남아
+    // Firefox 탭에 미디어 표시가 떴다.
+    expect(planPlay({ unseen: true, hasSource: false, gaveUp: false })).toBe('swallow')
+  })
+
+  it('포기한 영상이라도 빈 채로 재생 상태에 두지 않는다', () => {
+    expect(planPlay({ unseen: true, hasSource: false, gaveUp: true })).toBe('swallow')
+  })
+
+  it('포기한 영상에 원본이 다시 물리면 놓아준다', () => {
+    expect(planPlay({ unseen: true, hasSource: true, gaveUp: true })).toBe('pass')
   })
 })

@@ -15,7 +15,7 @@ import {
   type GrokReply,
 } from '@core/grok'
 import { CHANNEL, type CapturedPayload } from '@core/messages'
-import { blocksPlayback, createStopLedger, isDeckMedia } from '@core/playback'
+import { blocksPlayback, createStopLedger, hasMediaSource, isDeckMedia, planPlay } from '@core/playback'
 import {
   isComposeFrame,
   isDeckHostDocument,
@@ -259,6 +259,16 @@ function stopUnseenPlayback(role: TimelineKind | null, reallyHidden: () => boole
    */
   const detach = (media: HTMLMediaElement, cause: string): void => {
     if (!unseen(media)) return
+    if (!hasMediaSource(media)) {
+      // 뗄 것이 없다. 한도에 세지 않는다 — 세면 빈 영상 하나로 포기에 이른다.
+      // 빈 채로 '재생 중' 이면 세워 둔다. Firefox 가 그것만으로 탭에 미디어 표시를 띄운다.
+      // `play()` 는 아래 1) 이 삼키므로 x.com 이 다시 틀어도 왕복이 생기지 않는다.
+      if (!media.paused) {
+        traceMedia('pause-empty', media, { cause })
+        media.pause()
+      }
+      return
+    }
     if (!ledger.allow(media)) {
       // 손을 뗀 영상은 이 뒤로 막지 않는다. 그 순간을 한 번 남긴다 — 다른 탭에서 도는
       // 영상이 여기서 풀려난 것인지 가릴 수 있어야 한다.
@@ -282,6 +292,9 @@ function stopUnseenPlayback(role: TimelineKind | null, reallyHidden: () => boole
    * 이행된 프라미스를 돌려주는 것은 그대로 둔다. 여기서 거절하면 x.com 이 다시
    * 시도하는 경로로 새는데, 그게 처음의 초당 643 회 왕복이었다.
    *
+   * 이미 떼어낸 빈 영상의 요청은 원래 `play()` 에 넘기지 않고 삼킨다 (`planPlay`).
+   * 넘기면 틀 것도 없이 '재생 중' 상태가 되어 Firefox 탭에 미디어 표시가 남는다.
+   *
    * 덱 자신의 영상은 여기 닿지 않는다. 확장의 ISOLATED world 는 prototype 을 따로
    * 가지므로 덱이 부르는 `play()` 는 원래 것 그대로다. `isDeckMedia` 는 그래도
    * 남겨 둔다 — 아래 2)·3) 이 같은 판단을 쓰고, 덱이 light DOM 에 영상을 두게 되는
@@ -290,9 +303,19 @@ function stopUnseenPlayback(role: TimelineKind | null, reallyHidden: () => boole
   try {
     const original = HTMLMediaElement.prototype.play
     HTMLMediaElement.prototype.play = function patchedPlay(this: HTMLMediaElement) {
-      if (!unseen(this) || ledger.gaveUp(this)) {
+      const plan = planPlay({
+        unseen: unseen(this),
+        hasSource: hasMediaSource(this),
+        gaveUp: ledger.gaveUp(this),
+      })
+      if (plan === 'pass') {
         traceMedia('play()', this, { action: ledger.gaveUp(this) ? 'pass-gave-up' : 'pass' })
         return original.call(this)
+      }
+      if (plan === 'swallow') {
+        traceMedia('play()', this, { action: 'swallow-empty' })
+        if (!this.paused) this.pause()
+        return Promise.resolve()
       }
       detach(this, 'play()')
       return Promise.resolve()

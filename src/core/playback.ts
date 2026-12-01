@@ -78,3 +78,36 @@ export function createStopLedger(limit: number = STOP_LIMIT): StopLedger {
     },
   }
 }
+
+/**
+ * 떼어낼 원본이 아직 물려 있는가.
+ *
+ * 한 번 떼어낸 영상은 `src`·`srcObject` 가 비고 `currentSrc` 도 그 자리에서 빈다.
+ * `<source>` 자식을 쓰는 영상은 `load()` 뒤에 다시 물어오는데, 그때 `currentSrc` 가
+ * 차므로 여기서 함께 잡힌다.
+ */
+export function hasMediaSource(
+  media: Pick<HTMLMediaElement, 'srcObject' | 'currentSrc' | 'getAttribute'>,
+): boolean {
+  return media.srcObject != null || Boolean(media.currentSrc) || Boolean(media.getAttribute('src'))
+}
+
+/** 재생 요청을 어떻게 받을지. */
+export type PlayPlan = 'pass' | 'detach' | 'swallow'
+
+/**
+ * `play()` 를 받았을 때 할 일.
+ *
+ * - 보는 사람이 있으면 그대로 튼다
+ * - 이미 비어 있으면 **셈 없이 삼킨다.** x.com 은 떼어낸 직후 같은 밀리초 안에 `play()` 를
+ *   몇 번 더 부른다. 그걸 한도에 세면 한 번의 시도로 포기했고, 포기한 뒤 빈 영상에 진짜
+ *   `play()` 가 닿아 아무것도 없이 '재생 중' 인 영상이 남았다 — Firefox 는 그걸 보고 탭에
+ *   미디어 표시를 띄웠다. 빈 영상은 삼켜도 틀 것이 없고, 앞서 뗀 `load()` 의 `emptied` 가
+ *   플레이어를 물러서게 한다
+ * - 원본이 물려 있으면 한도까지 떼어내고, 그 뒤로는 놓아준다
+ */
+export function planPlay(state: { unseen: boolean; hasSource: boolean; gaveUp: boolean }): PlayPlan {
+  if (!state.unseen) return 'pass'
+  if (!state.hasSource) return 'swallow'
+  return state.gaveUp ? 'pass' : 'detach'
+}
